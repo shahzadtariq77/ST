@@ -120,6 +120,19 @@
     background: transparent;
   }
 
+  .open {
+    display: inline-block;
+    margin-top: 16px;
+    padding: 8px 18px;
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    color: var(--text);
+    font-size: 0.88rem;
+    text-decoration: none;
+    transition: background 0.25s ease, color 0.25s ease;
+  }
+  .open:hover { background: var(--accent); color: #000; }
+
   /* Smaller supporting details */
   .small {
     margin-top: 60px;
@@ -164,6 +177,12 @@
         <h3>Personal Finance App</h3>
         <p>A monthly budget and expense tracker in PKR with credit card tracking and a PIN lock. Built for how people here actually manage money.</p>
         <ul class="stack"><li>Budgeting</li><li>PKR</li><li>PIN lock</li><li>Themes</li></ul>
+      </div>
+      <div class="project">
+        <h3>DSLR Camera Simulator</h3>
+        <p>A full-frame DSLR you can use in the browser. Mode dial, six L-series lenses, real exposure physics with depth of field, motion trails and ISO grain, plus shutter sounds and JPG export.</p>
+        <ul class="stack"><li>Simulation</li><li>Canvas</li><li>Web Audio</li><li>Live</li></ul>
+        <a class="open" href="camera/">Open the simulator &rarr;</a>
       </div>
       <div class="project">
         <h3>Sky Wolf 1987</h3>
