@@ -59,7 +59,7 @@
     display: block;
     width: clamp(230px, 62vw, 420px);
     height: auto;
-    margin: 0 0 18px;
+    margin: 0 auto 18px;
   }
   .eyebrow {
     display: inline-block;
@@ -92,6 +92,7 @@
     text-transform: uppercase;
     color: var(--accent);
     margin: 0 0 34px;
+    text-align: center;
   }
   .tagline {
     font-size: 1.25rem;
@@ -182,7 +183,8 @@
   .hero::before {
     content: "";
     position: absolute;
-    left: -8%;
+    left: 50%;
+    transform: translateX(-50%);
     top: -22%;
     width: min(620px, 110%);
     aspect-ratio: 1;
