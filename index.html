@@ -3,7 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
 <link rel="icon" href="logo.png" type="image/png">
+<link rel="apple-touch-icon" href="logo.png">
+<link rel="preload" as="image" href="logo.webp" type="image/webp">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ST Enterprises | Software and App Development">
+<meta property="og:description" content="Software, apps and games from Pakistan. Founded by Shahzad Tariq.">
+<meta property="og:image" content="https://shahzadtariq77.github.io/ST/logo.png">
+<meta name="twitter:card" content="summary_large_image">
 <title>ST Enterprises | Software and App Development</title>
 <meta name="description" content="Software and app developer from Pakistan building simple tools that work well on a phone.">
 <style>
@@ -167,12 +175,82 @@
   .small p { margin: 0 0 20px; max-width: 40em; }
   a { color: var(--accent); text-underline-offset: 3px; }
   footer { margin-top: 30px; font-size: 0.85rem; color: var(--muted); }
+
+  /* Refinements */
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+  .hero { position: relative; isolation: isolate; }
+  .hero::before {
+    content: "";
+    position: absolute;
+    left: -8%;
+    top: -22%;
+    width: min(620px, 110%);
+    aspect-ratio: 1;
+    background: radial-gradient(closest-side, rgba(214, 220, 232, 0.14), rgba(214, 220, 232, 0.04) 55%, transparent 100%);
+    z-index: -1;
+    pointer-events: none;
+  }
+  .head { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; }
+  .head h3 { margin: 0; flex: 1; }
+  .icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: linear-gradient(160deg, rgba(255,255,255,0.08), rgba(255,255,255,0.01));
+    color: var(--accent);
+  }
+  .icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .badge {
+    flex: none;
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 3px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .badge::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 7px; background: var(--gold); vertical-align: 1px; }
+  .badge.live { color: #9ee6b4; border-color: rgba(158, 230, 180, 0.35); }
+  .badge.live::before { background: #58d683; box-shadow: 0 0 8px #58d683; }
+  .project:hover .icon { border-color: var(--accent); }
+  html.js .reveal { opacity: 0; transform: translateY(18px); transition: opacity 0.7s ease, transform 0.7s cubic-bezier(.2,.7,.2,1); }
+  html.js .reveal.in { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) { html.js .reveal { opacity: 1; transform: none; transition: none; } }
+  .links { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 8px; }
+  .links a {
+    padding: 8px 18px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--text);
+    text-decoration: none;
+    font-size: 0.88rem;
+    transition: border-color 0.25s ease, background 0.25s ease;
+  }
+  .links a:hover { border-color: var(--accent); background: rgba(255,255,255,0.05); }
+  .top { display: inline-block; margin-top: 18px; color: var(--muted); font-size: 0.8rem; text-decoration: none; }
+  .top:hover { color: var(--accent); }
+  @media (max-width: 560px) {
+    main { padding-top: 48px; }
+    .project { padding: 22px 20px; }
+    .head { flex-wrap: wrap; }
+    .head h3 { flex-basis: calc(100% - 52px); }
+    .badge { margin-left: 52px; }
+    .intro { margin-bottom: 40px; }
+  }
 </style>
 </head>
 <body>
 <main>
-  <header>
-    <img class="logo fade d1" src="logo.png" alt="ST Enterprises logo" width="900" height="684">
+  <header class="hero">
+    <picture>
+      <source srcset="logo.webp" type="image/webp">
+      <img class="logo fade d1" src="logo.png" alt="ST Enterprises logo" width="900" height="684" fetchpriority="high">
+    </picture>
     <h1 class="sr">ST Enterprises</h1>
     <p class="founder fade d1">Founded by Shahzad Tariq</p>
     <p class="tagline fade d2">I build software and apps that feel simple and work well.</p>
@@ -183,36 +261,39 @@
   <section class="fade d3">
     <p class="label">Software, apps and games</p>
     <div class="projects">
-      <div class="project">
-        <h3>Enigma Chat</h3>
+      <div class="project reveal">
+        <div class="head"><span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></span><h3>Enigma Chat</h3></div>
         <p>A mobile two-person chat app with encryption modelled on the Enigma machine. Private by design and fun to use.</p>
         <ul class="stack"><li>Mobile</li><li>Encryption</li><li>Messaging</li></ul>
       </div>
-      <div class="project">
-        <h3>Personal Finance App</h3>
+      <div class="project reveal">
+        <div class="head"><span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14h2"/></svg></span><h3>Personal Finance App</h3></div>
         <p>A monthly budget and expense tracker in PKR with credit card tracking and a PIN lock. Built for how people here actually manage money.</p>
         <ul class="stack"><li>Budgeting</li><li>PKR</li><li>PIN lock</li><li>Themes</li></ul>
       </div>
-      <div class="project">
-        <h3>DSLR Camera Simulator</h3>
+      <div class="project reveal">
+        <div class="head"><span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span><h3>DSLR Camera Simulator</h3><span class="badge live">Live</span></div>
         <p>A full-frame DSLR you can use in the browser. Mode dial, six L-series lenses, real exposure physics with depth of field, motion trails and ISO grain, plus shutter sounds and JPG export.</p>
-        <ul class="stack"><li>Simulation</li><li>Canvas</li><li>Web Audio</li><li>Live</li></ul>
+        <ul class="stack"><li>Simulation</li><li>Canvas</li><li>Web Audio</li></ul>
         <a class="open" href="camera/">Open the simulator &rarr;</a>
       </div>
-      <div class="project">
-        <h3>Sky Wolf 1987</h3>
-        <p>A retro arcade helicopter shooter in pixel art with chip-style sound. Rescue hostages and fight through stages on keyboard or touch controls. Currently in development.</p>
-        <ul class="stack"><li>Game</li><li>Pixel art</li><li>Browser</li><li>In development</li></ul>
+      <div class="project reveal">
+        <div class="head"><span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="10" rx="4"/><path d="M8 11v4M6 13h4M15.5 12.5h.01M18 14.5h.01"/></svg></span><h3>Sky Wolf 1987</h3><span class="badge">In development</span></div>
+        <p>A retro arcade helicopter shooter in pixel art with chip-style sound. Rescue hostages and fight through stages on keyboard or touch controls.</p>
+        <ul class="stack"><li>Game</li><li>Pixel art</li><li>Browser</li></ul>
       </div>
-      <div class="project">
-        <h3>Video Player</h3>
-        <p>A simple player that opens videos straight from your device. Speed control, playlists and subtitles, with nothing uploaded anywhere. Currently in development.</p>
-        <ul class="stack"><li>Media</li><li>Playlist</li><li>Subtitles</li><li>In development</li></ul>
+      <div class="project reveal">
+        <div class="head"><span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/></svg></span><h3>Video Player</h3><span class="badge">In development</span></div>
+        <p>A simple player that opens videos straight from your device. Speed control, playlists and subtitles, with nothing uploaded anywhere.</p>
+        <ul class="stack"><li>Media</li><li>Playlist</li><li>Subtitles</li></ul>
       </div>
     </div>
   </section>
 
   <section class="small fade d4">
+    <h2>About</h2>
+    <p>ST Enterprises builds software, apps and games from Pakistan. Founded by Shahzad Tariq.</p>
+
     <h2>Experience</h2>
     <p>13 years in the telecom industry across marketing and advertising. Fields include telecom marketing, out-of-home and digital OOH media planning, trade marketing, vendor management, on-ground activation and campaign execution.</p>
 
@@ -221,8 +302,21 @@
   </section>
 
   <footer class="fade d4">
-    My work and code live on <a href="https://github.com/shahzadtariq77">GitHub</a>.
+    <div class="links">
+      <a href="https://github.com/shahzadtariq77">GitHub</a>
+      <a href="camera/">Camera Simulator</a>
+    </div>
+    <a class="top" href="#">&uarr; Back to top</a>
   </footer>
 </main>
+<script>
+document.documentElement.classList.add('js');
+(function(){
+  var els=document.querySelectorAll('.reveal');
+  if(!('IntersectionObserver' in window)){els.forEach(function(e){e.classList.add('in')});return}
+  var io=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){x.target.classList.add('in');io.unobserve(x.target)}})},{threshold:0.12});
+  els.forEach(function(e){io.observe(e)});
+})();
+</script>
 </body>
 </html>
