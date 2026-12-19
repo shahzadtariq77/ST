@@ -3,32 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="logo.png" type="image/png">
 <title>Shahzad Tariq | Software and App Development</title>
 <meta name="description" content="Software and app developer from Pakistan building simple tools that work well on a phone.">
 <style>
   :root {
-    --bg: #f5f6fb;
-    --bg-glow: #dfe3fa;
-    --text: #151b33;
-    --muted: #666d88;
-    --accent: #3c4bd0;
-    --gold: #d6597a;
-    --card: rgba(255, 255, 255, 0.78);
-    --line: #dde0f0;
-    --shadow: 0 10px 30px rgba(60, 75, 208, 0.10);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0b0f20;
-      --bg-glow: #1a2160;
-      --text: #eef0fa;
-      --muted: #9aa1c2;
-      --accent: #93a4ff;
-      --gold: #ff9db8;
-      --card: rgba(255, 255, 255, 0.05);
-      --line: #252c52;
-      --shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
-    }
+    color-scheme: dark;
+    --bg: #000000;
+    --bg-glow: #1b1c1f;
+    --text: #f3f3f1;
+    --muted: #9b9ea5;
+    --accent: #d5d9e0;
+    --gold: #8d93a0;
+    --card: rgba(255, 255, 255, 0.04);
+    --line: #242529;
+    --shadow: 0 12px 34px rgba(0, 0, 0, 0.7);
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
@@ -58,6 +47,12 @@
   }
 
   /* Profile */
+  .logo {
+    display: block;
+    width: clamp(150px, 34vw, 230px);
+    height: auto;
+    margin: 0 0 34px;
+  }
   .eyebrow {
     display: inline-block;
     font-size: 0.78rem;
@@ -149,6 +144,7 @@
 <body>
 <main>
   <header>
+    <img class="logo fade d1" src="logo.png" alt="ST Enterprises logo" width="900" height="684">
     <span class="eyebrow fade d1">Software &middot; Apps &middot; Ideas</span>
     <h1 class="fade d1">Shahzad <span>Tariq</span></h1>
     <p class="tagline fade d2">I build software and apps that feel simple and work well.</p>
