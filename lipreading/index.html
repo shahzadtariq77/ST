@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Webcam Lip-Reading Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- MediaPipe FaceMesh & Drawing Utilities -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/face_detection.js" crossorigin="anonymous"></script>
+  <!-- ONNX Runtime Web runs the lip reading model inside the browser -->
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.min.js"></script>
+  <script src="lipread-core.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+    /* Custom subtle scrollbar for transcript area */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #18181b;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #3f3f46;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #52525b;
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.9); opacity: 0.8; }
+      70% { transform: scale(1.25); opacity: 0; }
+      100% { transform: scale(1.25); opacity: 0; }
+    }
+    .pulse-dot::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      background: currentColor;
+      animation: pulse-ring 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+  </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 min-h-screen flex flex-col">
+
+  <!-- Top Header -->
+  <header class="border-b border-zinc-800 bg-zinc-900/70 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.5c4.5 0 8.5-2.8 9.5-6.5-1-3.7-5-6.5-9.5-6.5S3.5 8.3 2.5 12c1 3.7 5 6.5 9.5 6.5z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 12c3.5 1.8 6.5 2.5 9 2.5s5.5-.7 9-2.5" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-semibold tracking-tight text-white leading-tight">Live Lip-Reading Studio</h1>
+          <p class="text-xs text-zinc-400">Silent Visual Speech Recognition • On-device Auto-AVSR • No API key</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- Status Pill -->
+        <div id="statusBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-zinc-800 text-zinc-300 border border-zinc-700">
+          <span class="relative w-2 h-2 rounded-full bg-zinc-500"></span>
+          <span id="statusText">Camera Off</span>
+        </div>
+
+        <!-- Primary Camera Button -->
+        <button id="toggleCameraBtn" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-cyan-500 hover:bg-cyan-400 active:scale-[0.98] text-zinc-950 transition shadow-lg shadow-cyan-500/20 cursor-pointer">
+          Start Camera
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+    <!-- LEFT COLUMN: Live Webcam + Mouth ROI + Telemetry -->
+    <div class="lg:col-span-7 space-y-4">
+
+      <!-- Webcam Stage -->
+      <div class="relative rounded-2xl overflow-hidden bg-zinc-900 border border-zinc-800 shadow-2xl aspect-video flex items-center justify-center">
+        <!-- Raw hidden-mirrored video matching canvas coordinate space via object-contain -->
+        <video id="videoEl" autoplay playsinline muted class="w-full h-full object-contain -scale-x-100 bg-black"></video>
+        <canvas id="overlayCanvas" class="absolute inset-0 w-full h-full object-contain -scale-x-100 pointer-events-none"></canvas>
+
+        <!-- Empty State Overlay -->
+        <div id="cameraPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center bg-zinc-900/95 text-center p-6">
+          <div class="w-14 h-14 rounded-2xl bg-zinc-800 border border-zinc-700 flex items-center justify-center mb-3 text-cyan-400">
+            <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            </svg>
+          </div>
+          <p class="text-sm font-medium text-zinc-200">Laptop Webcam Ready</p>
+          <p class="text-xs text-zinc-400 mt-1 max-w-sm">Face your camera in good lighting. Click <span class="text-cyan-400 font-medium">Start Camera</span> to track your lips and silently transcribe what you say.</p>
+        </div>
+
+        <!-- Speaking Activity Pill inside stage -->
+        <div id="speakingBadge" class="hidden absolute top-3 left-3 inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 backdrop-blur">
+          <span class="relative w-2 h-2 rounded-full bg-emerald-400 pulse-dot"></span>
+          Speaking Detected
+        </div>
+
+        <!-- Current Viseme Badge -->
+        <div class="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-zinc-950/80 border border-zinc-700/80 backdrop-blur text-right">
+          <div class="text-[10px] uppercase tracking-wider text-zinc-400">Lip Shape</div>
+          <div id="liveVisemeLabel" class="text-xs font-mono font-semibold text-cyan-400">REST</div>
+        </div>
+      </div>
+
+      <!-- Mouth ROI + Motion Gate Card -->
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
+
+        <!-- Zoomed 96x96 Mouth ROI -->
+        <div class="sm:col-span-4 rounded-2xl bg-zinc-900 border border-zinc-800 p-4 flex items-center gap-4">
+          <div class="w-24 h-24 rounded-xl overflow-hidden bg-black border border-zinc-700 shrink-0 flex items-center justify-center">
+            <canvas id="roiCanvas" width="96" height="96" class="w-full h-full object-cover"></canvas>
+          </div>
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-zinc-200">Mouth ROI</div>
+            <div class="text-[11px] text-zinc-400 mt-0.5">Live mouth crop (preview only)</div>
+            <div class="mt-2 flex items-center gap-2 text-[11px] font-mono text-zinc-400">
+              <span>MAR:</span>
+              <span id="marVal" class="text-cyan-400 font-semibold">0.00</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Lip Motion Gate Telemetry -->
+        <div class="sm:col-span-8 rounded-2xl bg-zinc-900 border border-zinc-800 p-4 flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <div class="text-xs font-semibold text-zinc-200">Lip Motion Gate</div>
+              <div class="text-[11px] text-zinc-400">Lower the gate if normal speech isn't triggering</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <label for="thresholdSlider" class="text-xs text-zinc-400">Gate:</label>
+              <input id="thresholdSlider" type="range" min="0.002" max="0.040" step="0.001" value="0.008" class="w-24 accent-cyan-500" />
+              <span id="thresholdLabel" class="w-10 font-mono text-xs text-cyan-400">0.008</span>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="h-3 rounded-full bg-zinc-800 overflow-hidden relative border border-zinc-700/60">
+              <div id="motionBar" class="h-full w-0 bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-75"></div>
+              <div id="thresholdMarker" class="absolute top-0 bottom-0 w-0.5 bg-amber-400 shadow" style="left: 26.6%;"></div>
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-zinc-400 font-mono">
+              <span>Motion: <span id="motionVal" class="text-zinc-200">0.000</span></span>
+              <span>Burst Frames: <span id="frameCountVal" class="text-cyan-400">0</span>/12</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- AI Vision Filmstrip Burst Panel -->
+      <div id="burstPanel" class="rounded-2xl bg-zinc-900 border border-zinc-800 p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Captured Mouth Sequence</h2>
+            <span id="burstCountBadge" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-zinc-800 text-cyan-400 border border-zinc-700">0 frames</span>
+          </div>
+          <div class="flex items-center gap-3">
+            <label class="inline-flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer select-none">
+              <input id="autoAnalyzeToggle" type="checkbox" checked class="accent-cyan-500 rounded" />
+              Auto-decode on pause
+            </label>
+            <button id="analyzeBurstBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/40 transition cursor-pointer disabled:opacity-40" disabled>
+              Decode Now
+            </button>
+          </div>
+        </div>
+        <div id="filmstripPreview" class="flex gap-2 overflow-x-auto pb-1 min-h-[58px] items-center rounded-xl bg-zinc-950/60 border border-zinc-800/80 p-2">
+          <span class="text-xs text-zinc-500 px-2">Start speaking silently in front of your webcam to capture lip frames...</span>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- RIGHT COLUMN: Decoding Engine + Live Speech Transcript -->
+    <div class="lg:col-span-5 space-y-4">
+
+      <!-- Mode & Engine Controls -->
+      <div class="rounded-2xl bg-zinc-900 border border-zinc-800 p-4 space-y-4">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Decoding Engine</span>
+          <span class="text-[11px] text-emerald-400 font-medium">No Audio Needed</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="modeAiBtn" class="py-2 px-3 rounded-xl text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 transition cursor-pointer">
+            AI Vision (On-device)
+          </button>
+          <button id="modeHeuristicBtn" class="py-2 px-3 rounded-xl text-xs font-semibold bg-zinc-800 text-zinc-400 border border-zinc-700 hover:text-zinc-200 transition cursor-pointer">
+            Viseme Heuristic
+          </button>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-zinc-400">Model: <span id="modelStatus" class="text-zinc-200">Checking...</span></span>
+            <div class="flex items-center gap-1.5">
+              <button id="loadModelBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/40 transition cursor-pointer disabled:opacity-40">
+                Download model (203 MB)
+              </button>
+              <label class="px-2.5 py-1 rounded-lg text-[11px] bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 transition cursor-pointer" title="Pick lipread_ctc.int8.onnx and optionally tokens.json">
+                Use files
+                <input id="modelFileInput" type="file" accept=".onnx,.json" multiple hidden />
+              </label>
+            </div>
+          </div>
+          <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+            <div id="modelProgress" class="h-full w-0 bg-cyan-500 transition-all"></div>
+          </div>
+          <p class="text-[10px] text-zinc-500 leading-snug">Runs fully in your browser. Downloaded once and then cached. Your video never leaves this device. The model is for research and non-commercial use only (LRS3 terms).</p>
+        </div>
+
+        <div class="pt-3 border-t border-zinc-800 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Transcription Mode</span>
+            <select id="languageSelect" class="bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs rounded-lg px-2 py-1 focus:outline-none focus:border-cyan-500">
+              <option value="en-US">English (US)</option>
+              <option value="en-GB">English (UK)</option>
+              <option value="ur-PK">Urdu</option>
+              <option value="es-ES">Spanish</option>
+              <option value="fr-FR">French</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button id="txSilentBtn" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 transition cursor-pointer">
+              Silent Lip-Read
+            </button>
+            <button id="txHybridBtn" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-zinc-800 text-zinc-400 border border-zinc-700 hover:text-zinc-200 transition cursor-pointer">
+              Audio + Lip
+            </button>
+            <button id="txVisemeBtn" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-zinc-800 text-zinc-400 border border-zinc-700 hover:text-zinc-200 transition cursor-pointer">
+              Viseme Log
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Transcript Card -->
+      <div class="rounded-2xl bg-zinc-900 border border-zinc-800 p-4 flex flex-col h-[460px]">
+        <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+          <div>
+            <h2 class="text-sm font-semibold text-white">Live Transcript</h2>
+            <div class="flex items-center gap-3 text-[11px] text-zinc-400 mt-0.5 font-mono">
+              <span id="sessionTimer">00:00</span>
+              <span>•</span>
+              <span><span id="wordCount">0</span> words</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="copyTranscriptBtn" class="px-2.5 py-1.5 rounded-lg text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition cursor-pointer">
+              Copy
+            </button>
+            <button id="exportTxtBtn" class="px-2.5 py-1.5 rounded-lg text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition cursor-pointer">
+              .TXT
+            </button>
+            <button id="exportSrtBtn" class="px-2.5 py-1.5 rounded-lg text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition cursor-pointer">
+              .SRT
+            </button>
+            <button id="clearTranscriptBtn" class="px-2.5 py-1.5 rounded-lg text-xs bg-zinc-800 hover:bg-red-500/20 text-zinc-400 hover:text-red-300 border border-zinc-700 transition cursor-pointer">
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <!-- Live Interim Preview Bar -->
+        <div class="my-3 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 min-h-[38px] flex items-center gap-2">
+          <span class="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 shrink-0">LIVE</span>
+          <span id="interimPreview" class="text-xs text-zinc-400 italic truncate">Waiting for lip movement...</span>
+        </div>
+
+        <!-- Transcript Feed -->
+        <div id="transcriptFeed" class="flex-1 overflow-y-auto space-y-2.5 pr-1">
+          <div id="emptyTranscriptState" class="h-full flex flex-col items-center justify-center text-center px-4 text-zinc-500">
+            <p class="text-xs font-medium text-zinc-400">No transcribed phrases yet</p>
+            <p class="text-[11px] mt-1">Click <span class="text-cyan-400">Start Camera</span> and mouth one full sentence silently (English) and then pause for a second.</p>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- Toast Notification (replaces alert()) -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm rounded-xl bg-zinc-900 border border-zinc-700 px-4 py-3 text-xs text-zinc-100 shadow-2xl flex items-center gap-3">
+    <span id="toastMessage"></span>
+    <button onclick="hideToast()" class="text-zinc-400 hover:text-white cursor-pointer">✕</button>
+  </div>
+
+  <script>
+    // =========================================================
+    // 1. State & DOM References
+    // =========================================================
+    const state = {
+      cameraRunning: false,
+      transcriptionActive: false,
+      transcriptionMode: 'silent', // 'silent' | 'hybrid' | 'viseme'
+      decodingMode: 'ai',          // 'ai' | 'heuristic'
+      language: 'en-US',
+      motionThreshold: 0.008,
+      isSpeaking: false,
+      lastMotionMs: 0,
+      lastBurstCaptureMs: 0,
+      burstFrames: [],
+      prevLipPoints: null,
+      faceMesh: null,
+      stream: null,
+      rafId: null,
+      isProcessingFrame: false,
+      isAnalyzingBurst: false,
+      sessionStartMs: null,
+      timerInterval: null,
+      entries: [],
+      visemeBuffer: [],
+      recognition: null,
+      clipFrames: [],
+      pendingClip: null
+    };
+
+    const videoEl = document.getElementById('videoEl');
+    const overlayCanvas = document.getElementById('overlayCanvas');
+    const overlayCtx = overlayCanvas.getContext('2d');
+    const roiCanvas = document.getElementById('roiCanvas');
+    const roiCtx = roiCanvas.getContext('2d');
+
+    const toggleCameraBtn = document.getElementById('toggleCameraBtn');
+    const cameraPlaceholder = document.getElementById('cameraPlaceholder');
+    const statusBadge = document.getElementById('statusBadge');
+    const statusText = document.getElementById('statusText');
+    const speakingBadge = document.getElementById('speakingBadge');
+    const liveVisemeLabel = document.getElementById('liveVisemeLabel');
+    const marVal = document.getElementById('marVal');
+    const motionBar = document.getElementById('motionBar');
+    const motionVal = document.getElementById('motionVal');
+    const thresholdSlider = document.getElementById('thresholdSlider');
+    const thresholdLabel = document.getElementById('thresholdLabel');
+    const thresholdMarker = document.getElementById('thresholdMarker');
+    const frameCountVal = document.getElementById('frameCountVal');
+    const burstCountBadge = document.getElementById('burstCountBadge');
+    const filmstripPreview = document.getElementById('filmstripPreview');
+    const autoAnalyzeToggle = document.getElementById('autoAnalyzeToggle');
+    const analyzeBurstBtn = document.getElementById('analyzeBurstBtn');
+
+    const modeAiBtn = document.getElementById('modeAiBtn');
+    const modeHeuristicBtn = document.getElementById('modeHeuristicBtn');
+    const txSilentBtn = document.getElementById('txSilentBtn');
+    const txHybridBtn = document.getElementById('txHybridBtn');
+    const txVisemeBtn = document.getElementById('txVisemeBtn');
+    const languageSelect = document.getElementById('languageSelect');
+    const modelStatus = document.getElementById('modelStatus');
+    const modelProgress = document.getElementById('modelProgress');
+    const loadModelBtn = document.getElementById('loadModelBtn');
+    const modelFileInput = document.getElementById('modelFileInput');
+
+    const sessionTimer = document.getElementById('sessionTimer');
+    const wordCountEl = document.getElementById('wordCount');
+    const interimPreview = document.getElementById('interimPreview');
+    const transcriptFeed = document.getElementById('transcriptFeed');
+    const emptyTranscriptState = document.getElementById('emptyTranscriptState');
+    const copyTranscriptBtn = document.getElementById('copyTranscriptBtn');
+    const exportTxtBtn = document.getElementById('exportTxtBtn');
+    const exportSrtBtn = document.getElementById('exportSrtBtn');
+    const clearTranscriptBtn = document.getElementById('clearTranscriptBtn');
+
+    // Outer & inner lip landmark indices for MediaPipe FaceMesh
+    const OUTER_LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185];
+    const INNER_LIPS = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191];
+
+    // =========================================================
+    // 2. UI Helpers & Toast
+    // =========================================================
+    let toastTimeout = null;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastMessage').textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(hideToast, 4000);
+    }
+    function hideToast() {
+      document.getElementById('toast').classList.add('hidden');
+    }
+
+    function setStatus(label, color = 'zinc') {
+      const dotColors = {
+        zinc: 'bg-zinc-500',
+        emerald: 'bg-emerald-400 pulse-dot',
+        cyan: 'bg-cyan-400 pulse-dot',
+        amber: 'bg-amber-400 pulse-dot',
+        red: 'bg-red-500'
+      };
+      statusBadge.innerHTML = `<span class="relative w-2 h-2 rounded-full ${dotColors[color] || dotColors.zinc}"></span><span id="statusText">${label}</span>`;
+    }
+
+    function formatTime(ms) {
+      const totalSec = Math.floor(ms / 1000);
+      const m = String(Math.floor(totalSec / 60)).padStart(2, '0');
+      const s = String(totalSec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function formatSrtTime(ms) {
+      const hrs = String(Math.floor(ms / 3600000)).padStart(2, '0');
+      const mins = String(Math.floor((ms % 3600000) / 60000)).padStart(2, '0');
+      const secs = String(Math.floor((ms % 60000) / 1000)).padStart(2, '0');
+      const rem = String(ms % 1000).padStart(3, '0');
+      return `${hrs}:${mins}:${secs},${rem}`;
+    }
+
+    function appendTranscriptEntry(text, sourceBadge = 'LIP-VISION') {
+      const clean = (text || '').trim();
+      if (!clean) return;
+      if (emptyTranscriptState) emptyTranscriptState.remove();
+
+      const elapsed = state.sessionStartMs ? Date.now() - state.sessionStartMs : 0;
+      const entry = { id: Date.now() + Math.random(), text: clean, source: sourceBadge, timeMs: elapsed };
+      state.entries.push(entry);
+
+      const badgeStyles = {
+        'LIP-VISION': 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+        'AUDIO-STT': 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        'VISEME': 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+      };
+
+      const card = document.createElement('div');
+      card.className = 'p-3 rounded-xl bg-zinc-950/70 border border-zinc-800 hover:border-zinc-700 transition space-y-1';
+      card.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-mono border ${badgeStyles[sourceBadge] || badgeStyles['LIP-VISION']}">[${sourceBadge}]</span>
+          <span class="text-[10px] font-mono text-zinc-500">${formatTime(elapsed)}</span>
+        </div>
+        <p class="text-sm text-zinc-100 leading-relaxed">${clean.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>
+      `;
+      transcriptFeed.appendChild(card);
+      transcriptFeed.scrollTop = transcriptFeed.scrollHeight;
+
+      const totalWords = state.entries.reduce((acc, e) => acc + e.text.split(/\s+/).filter(Boolean).length, 0);
+      wordCountEl.textContent = totalWords;
+    }
+
+    function renderFilmstrip() {
+      const count = state.burstFrames.length;
+      frameCountVal.textContent = count;
+      burstCountBadge.textContent = `${count} frame${count === 1 ? '' : 's'}`;
+      analyzeBurstBtn.disabled = count < 2 || state.isAnalyzingBurst;
+
+      if (count === 0) {
+        filmstripPreview.innerHTML = '<span class="text-xs text-zinc-500 px-2">Start speaking silently in front of your webcam to capture lip frames...</span>';
+        return;
+      }
+
+      filmstripPreview.innerHTML = state.burstFrames.map((src, i) => `
+        <div class="relative shrink-0 w-12 h-12 rounded-lg overflow-hidden border border-zinc-700 bg-black">
+          <img src="${src}" alt="frame ${i + 1}" class="w-full h-full object-cover" />
+          <span class="absolute bottom-0 right-0 bg-black/75 text-[9px] font-mono text-cyan-300 px-1">${i + 1}</span>
+        </div>
+      `).join('');
+    }
+
+    // =========================================================
+    // 3. Camera & MediaPipe FaceMesh Pipeline
+    // =========================================================
+    async function initFaceMesh() {
+      if (state.faceMesh) return;
+      state.faceMesh = new FaceMesh({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+      });
+      state.faceMesh.setOptions({
+        maxNumFaces: 1,
+        refineLandmarks: true,
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5
+      });
+      state.faceMesh.onResults(onFaceMeshResults);
+    }
+
+    async function startCamera() {
+      try {
+        setStatus('Starting...', 'amber');
+        await initFaceMesh();
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+          audio: false
+        });
+        state.stream = stream;
+        videoEl.srcObject = stream;
+        await videoEl.play();
+
+        state.cameraRunning = true;
+        startClipTicker();
+        state.sessionStartMs = Date.now();
+        cameraPlaceholder.classList.add('hidden');
+        toggleCameraBtn.textContent = 'Stop Camera';
+        toggleCameraBtn.classList.replace('bg-cyan-500', 'bg-red-500');
+        toggleCameraBtn.classList.replace('hover:bg-cyan-400', 'hover:bg-red-400');
+        setStatus('Tracking Lips', 'emerald');
+
+        clearInterval(state.timerInterval);
+        state.timerInterval = setInterval(() => {
+          if (state.sessionStartMs) {
+            sessionTimer.textContent = formatTime(Date.now() - state.sessionStartMs);
+          }
+        }, 1000);
+
+        if (state.transcriptionMode === 'hybrid') startAudioSTT();
+
+        const loop = async () => {
+          if (!state.cameraRunning) return;
+          if (!state.isProcessingFrame && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+            state.isProcessingFrame = true;
+            try {
+              await state.faceMesh.send({ image: videoEl });
+            } catch (err) {
+              console.warn('FaceMesh frame skipped:', err);
+            } finally {
+              state.isProcessingFrame = false;
+            }
+          }
+          state.rafId = requestAnimationFrame(loop);
+        };
+        state.rafId = requestAnimationFrame(loop);
+      } catch (err) {
+        console.error(err);
+        setStatus('Camera Error', 'red');
+        showToast('Could not access webcam. Please allow camera permission.');
+      }
+    }
+
+    function stopCamera() {
+      state.cameraRunning = false;
+      stopClipTicker();
+      if (state.rafId) cancelAnimationFrame(state.rafId);
+      if (state.stream) {
+        state.stream.getTracks().forEach(t => t.stop());
+        state.stream = null;
+      }
+      stopAudioSTT();
+      clearInterval(state.timerInterval);
+      overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+      cameraPlaceholder.classList.remove('hidden');
+      speakingBadge.classList.add('hidden');
+      toggleCameraBtn.textContent = 'Start Camera';
+      toggleCameraBtn.classList.replace('bg-red-500', 'bg-cyan-500');
+      toggleCameraBtn.classList.replace('hover:bg-red-400', 'hover:bg-cyan-400');
+      setStatus('Camera Off', 'zinc');
+    }
+
+    function classifyViseme(mar, widthRatio) {
+      if (mar < 0.06) return 'CLOSED (M/B/P)';
+      if (mar > 0.34) return 'WIDE OPEN (AA)';
+      if (widthRatio < 0.85 && mar > 0.14) return 'ROUNDED (O/U)';
+      if (widthRatio > 1.15 && mar < 0.22) return 'SPREAD (EE/I)';
+      return 'OPEN MID (E/S)';
+    }
+
+    function onFaceMeshResults(results) {
+      const vw = videoEl.videoWidth;
+      const vh = videoEl.videoHeight;
+      if (!vw || !vh) return;
+      if (overlayCanvas.width !== vw || overlayCanvas.height !== vh) {
+        overlayCanvas.width = vw;
+        overlayCanvas.height = vh;
+      }
+      overlayCtx.clearRect(0, 0, vw, vh);
+
+      const landmarks = results.multiFaceLandmarks && results.multiFaceLandmarks[0];
+      if (!landmarks) {
+        liveVisemeLabel.textContent = 'NO FACE';
+        return;
+      }
+
+      // Draw outer & inner lip contours
+      const drawPoly = (indices, stroke, width) => {
+        overlayCtx.beginPath();
+        indices.forEach((idx, i) => {
+          const x = landmarks[idx].x * vw;
+          const y = landmarks[idx].y * vh;
+          if (i === 0) overlayCtx.moveTo(x, y);
+          else overlayCtx.lineTo(x, y);
+        });
+        overlayCtx.closePath();
+        overlayCtx.strokeStyle = stroke;
+        overlayCtx.lineWidth = width;
+        overlayCtx.stroke();
+      };
+      drawPoly(OUTER_LIPS, '#22d3ee', 2.2);
+      drawPoly(INNER_LIPS, '#34d399', 1.4);
+
+      // Compute Mouth ROI bounding box with padding
+      let minX = 1, maxX = 0, minY = 1, maxY = 0;
+      OUTER_LIPS.forEach(idx => {
+        const p = landmarks[idx];
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      });
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      const boxSize = Math.max(maxX - minX, maxY - minY) * 1.9;
+      const sx = Math.max(0, (cx - boxSize / 2) * vw);
+      const sy = Math.max(0, (cy - boxSize / 2) * vh);
+      const sw = Math.min(vw - sx, boxSize * vw);
+      const sh = Math.min(vh - sy, boxSize * vh);
+
+      if (sw > 4 && sh > 4) {
+        roiCtx.save();
+        roiCtx.scale(-1, 1);
+        roiCtx.drawImage(videoEl, sx, sy, sw, sh, -96, 0, 96, 96);
+        roiCtx.restore();
+      }
+
+      // Compute Mouth Aspect Ratio (MAR) & lip width
+      const topLip = landmarks[13];
+      const botLip = landmarks[14];
+      const leftCorner = landmarks[61];
+      const rightCorner = landmarks[291];
+      const mouthOpen = Math.hypot(topLip.x - botLip.x, topLip.y - botLip.y);
+      const mouthWidth = Math.hypot(leftCorner.x - rightCorner.x, leftCorner.y - rightCorner.y) || 0.001;
+      const mar = mouthOpen / mouthWidth;
+      marVal.textContent = mar.toFixed(2);
+      const viseme = classifyViseme(mar, mouthWidth / 0.12);
+      liveVisemeLabel.textContent = viseme;
+
+      // Compute frame-to-frame lip motion energy
+      const currPoints = INNER_LIPS.map(i => ({ x: landmarks[i].x, y: landmarks[i].y }));
+      let motion = 0;
+      if (state.prevLipPoints) {
+        let sum = 0;
+        for (let i = 0; i < currPoints.length; i++) {
+          sum += Math.hypot(currPoints[i].x - state.prevLipPoints[i].x, currPoints[i].y - state.prevLipPoints[i].y);
+        }
+        motion = sum / currPoints.length;
+      }
+      state.prevLipPoints = currPoints;
+
+      const pct = Math.min(100, (motion / 0.03) * 100);
+      motionBar.style.width = `${pct}%`;
+      motionVal.textContent = motion.toFixed(3);
+
+      const nowMs = Date.now();
+      if (motion > state.motionThreshold) {
+        if (!state.isSpeaking) {
+          state.isSpeaking = true;
+          speakingBadge.classList.remove('hidden');
+          interimPreview.textContent = 'Capturing lip movement...';
+        }
+        state.lastMotionMs = nowMs;
+
+        if (state.visemeBuffer[state.visemeBuffer.length - 1] !== viseme) {
+          state.visemeBuffer.push(viseme);
+        }
+
+        // Capture frame into filmstrip burst (max ~10 fps, up to 12 frames)
+        if (nowMs - state.lastBurstCaptureMs > 95 && state.burstFrames.length < 12) {
+          state.burstFrames.push(roiCanvas.toDataURL('image/jpeg', 0.82));
+          state.lastBurstCaptureMs = nowMs;
+          renderFilmstrip();
+        }
+      } else if (state.isSpeaking && nowMs - state.lastMotionMs > 700) {
+        state.isSpeaking = false;
+        speakingBadge.classList.add('hidden');
+        state.pendingClip = state.clipFrames.slice();
+
+        if (state.transcriptionMode === 'viseme' || state.decodingMode === 'heuristic') {
+          if (state.visemeBuffer.length > 0) {
+            appendTranscriptEntry(state.visemeBuffer.join(' → '), 'VISEME');
+          }
+          state.visemeBuffer = [];
+          interimPreview.textContent = 'Waiting for lip movement...';
+        } else if (autoAnalyzeToggle.checked && state.burstFrames.length >= 2) {
+          analyzeBurst();
+        } else {
+          interimPreview.textContent = 'Waiting for lip movement...';
+        }
+      }
+    }
+
+    // =========================================================
+    // 4. On-device lip reader (Auto-AVSR int8 ONNX in the browser, no API key)
+    // =========================================================
+    const MODEL_REPO = 'https://huggingface.co/eschmechel/auto-avsr-lrs3-vsr-int8-onnx/resolve/main/';
+    const MODEL_FILE = { url: MODEL_REPO + 'lipread_ctc.int8.onnx', sha: 'da02d72ee472eb3d7d50f7dd309bfe81973acb4cac8bb770dd86aa97872f195b', label: 'model', size: 203.4e6 };
+    const TOKENS_FILE = { url: MODEL_REPO + 'tokens.json', sha: '97f0f20cfebadaf51f7cdb9e7a26835fa0fbd6a956701434e899a4f9934d979c', label: 'vocabulary', size: 78e3 };
+    const ORT_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
+    const CACHE_NAME = 'lipread-model-v1';
+    const PREROLL_MS = 600;
+    const MAX_CLIP_MS = 12000;
+
+    let modelSession = null;
+    let modelTokens = null;
+    let modelLoading = null;
+
+    function setModelStatus(text, ok) {
+      modelStatus.textContent = text;
+      modelStatus.className = ok ? 'text-emerald-400' : 'text-zinc-200';
+    }
+    function setProgress(frac) {
+      modelProgress.style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%';
+    }
+
+    // ---- 25 fps recorder of full camera frames (kept as small JPEGs)
+    const clipCanvas = document.createElement('canvas');
+    const clipCtx = clipCanvas.getContext('2d');
+    let clipTimer = null;
+
+    function captureClipFrame() {
+      const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+      if (!state.cameraRunning || !vw || !vh) return;
+      const w = Math.min(640, vw);
+      const h = Math.round(vh * w / vw);
+      if (clipCanvas.width !== w || clipCanvas.height !== h) {
+        clipCanvas.width = w;
+        clipCanvas.height = h;
+      }
+      clipCtx.drawImage(videoEl, 0, 0, w, h);
+      const t = performance.now();
+      clipCanvas.toBlob(blob => {
+        if (!blob) return;
+        state.clipFrames.push({ t, blob });
+        const cutoff = t - (state.isSpeaking ? MAX_CLIP_MS : PREROLL_MS);
+        while (state.clipFrames.length && state.clipFrames[0].t < cutoff) state.clipFrames.shift();
+      }, 'image/jpeg', 0.85);
+    }
+    let lastCaptureMs = 0;
+    function startClipTicker() {
+      stopClipTicker();
+      if ('requestVideoFrameCallback' in videoEl) {
+        // one callback per real camera frame, so timing follows the camera and not a timer
+        clipTimer = { rvfc: true };
+        const onFrame = () => {
+          if (!clipTimer) return;
+          const now = performance.now();
+          if (now - lastCaptureMs >= 30) { lastCaptureMs = now; captureClipFrame(); }
+          videoEl.requestVideoFrameCallback(onFrame);
+        };
+        videoEl.requestVideoFrameCallback(onFrame);
+      } else {
+        clipTimer = setInterval(captureClipFrame, 40);
+      }
+    }
+    function stopClipTicker() {
+      if (clipTimer && !clipTimer.rvfc) clearInterval(clipTimer);
+      clipTimer = null;
+      state.clipFrames = [];
+    }
+
+    // ---- model download, integrity check and cache
+    async function sha256Hex(buf) {
+      if (!(window.crypto && crypto.subtle)) return null;
+      const d = await crypto.subtle.digest('SHA-256', buf);
+      return Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function isCached() {
+      try {
+        const c = await caches.open(CACHE_NAME);
+        return !!(await c.match(MODEL_FILE.url));
+      } catch (_) { return false; }
+    }
+
+    async function fetchFile(spec, onProgress) {
+      let cache = null;
+      try {
+        cache = await caches.open(CACHE_NAME);
+        const hit = await cache.match(spec.url);
+        if (hit) return await hit.arrayBuffer();
+      } catch (_) {}
+      const resp = await fetch(spec.url);
+      if (!resp.ok) throw new Error('Could not download the ' + spec.label + ' (HTTP ' + resp.status + ')');
+      const total = Number(resp.headers.get('content-length')) || spec.size;
+      const reader = resp.body.getReader();
+      const chunks = [];
+      let got = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        got += value.length;
+        onProgress(Math.min(1, got / total));
+      }
+      const buf = new Uint8Array(got);
+      let o = 0;
+      for (const c of chunks) { buf.set(c, o); o += c.length; }
+      const hex = await sha256Hex(buf.buffer);
+      if (hex && hex !== spec.sha) throw new Error('The downloaded ' + spec.label + ' failed its integrity check. Try again.');
+      try {
+        if (cache) await cache.put(spec.url, new Response(buf, { headers: { 'Content-Type': 'application/octet-stream' } }));
+      } catch (_) { /* storage full or blocked, the model still works this session */ }
+      return buf.buffer;
+    }
+
+    function normalizeTokens(j) {
+      if (Array.isArray(j)) return j;
+      if (j && j.tokens) return normalizeTokens(j.tokens);
+      const arr = [];
+      Object.entries(j || {}).forEach(([k, v]) => {
+        if (typeof v === 'number') arr[v] = k; else arr[Number(k)] = v;
+      });
+      return arr;
+    }
+
+    function loadModel(local) {
+      if (modelSession) return Promise.resolve();
+      if (modelLoading) return modelLoading;
+      modelLoading = (async () => {
+        loadModelBtn.disabled = true;
+        try {
+          if (typeof ort === 'undefined') throw new Error('The ONNX runtime did not load. Check your internet connection and reload.');
+          ort.env.wasm.wasmPaths = ORT_BASE;
+          ort.env.wasm.numThreads = 1; // static hosts cannot enable multi threading
+          setModelStatus('Getting vocabulary...');
+          const tokJson = (local && local.tokens) ? local.tokens
+            : JSON.parse(new TextDecoder().decode(await fetchFile(TOKENS_FILE, () => {})));
+          modelTokens = normalizeTokens(tokJson);
+          setProgress(0);
+          setModelStatus('Downloading 0%');
+          const bytes = (local && local.model) ? local.model
+            : await fetchFile(MODEL_FILE, f => { setProgress(f); setModelStatus('Downloading ' + Math.round(f * 100) + '%'); });
+          setProgress(1);
+          setModelStatus('Preparing model...');
+          modelSession = await ort.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+          setModelStatus('Ready (on-device)', true);
+          loadModelBtn.textContent = 'Model loaded';
+        } catch (err) {
+          console.error(err);
+          modelSession = null;
+          setModelStatus('Not ready');
+          setProgress(0);
+          loadModelBtn.disabled = false;
+          showToast(err.message || 'Could not load the model.');
+          throw err;
+        } finally {
+          modelLoading = null;
+        }
+      })();
+      return modelLoading;
+    }
+
+    // ---- face keypoints (same detector family the model was trained with)
+    const detCanvas = document.createElement('canvas');
+    const detCtx = detCanvas.getContext('2d', { willReadFrequently: true });
+    let faceDet = null;
+    let faceDetModel = null;
+    let lastDet = null;
+
+    function getFaceDetector(model) {
+      if (typeof FaceDetection === 'undefined') throw new Error('The face detector did not load. Check your internet connection and reload.');
+      if (!faceDet) {
+        faceDet = new FaceDetection({ locateFile: f => 'https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/' + f });
+        faceDet.onResults(r => { lastDet = r; });
+      }
+      if (faceDetModel !== model) {
+        faceDet.setOptions({ model, minDetectionConfidence: 0.5 });
+        faceDetModel = model;
+      }
+      return faceDet;
+    }
+
+    function pickKeypoints(results, w, h) {
+      const dets = results && results.detections;
+      if (!dets || !dets.length) return null;
+      let best = dets[0], bestSize = 0;
+      for (const d of dets) {
+        const b = d.boundingBox || {};
+        const size = (b.width || 0) * (b.height || 0);
+        if (size > bestSize) { bestSize = size; best = d; }
+      }
+      const lm = best.landmarks;
+      if (!lm || lm.length < 4) return null;
+      // right eye, left eye, nose tip, mouth centre
+      return [0, 1, 2, 3].map(i => [Math.trunc(lm[i].x * w), Math.trunc(lm[i].y * h)]);
+    }
+
+    async function detectClip(frames, model) {
+      const det = getFaceDetector(model);
+      const grays = [];
+      const lms = [];
+      let found = 0, W = 0, H = 0;
+      for (let k = 0; k < frames.length; k++) {
+        if (k % 5 === 0) interimPreview.textContent = 'Finding your face ' + (k + 1) + '/' + frames.length;
+        const bmp = await createImageBitmap(frames[k].blob);
+        W = bmp.width; H = bmp.height;
+        if (detCanvas.width !== W || detCanvas.height !== H) { detCanvas.width = W; detCanvas.height = H; }
+        detCtx.drawImage(bmp, 0, 0);
+        bmp.close();
+        const id = detCtx.getImageData(0, 0, W, H);
+        grays.push(LipCore.toGray(id.data, W, H, 4));
+        lastDet = null;
+        await det.send({ image: detCanvas });
+        const kp = pickKeypoints(lastDet, W, H);
+        if (kp) found++;
+        lms.push(kp);
+      }
+      return { grays, lms, found, W, H };
+    }
+
+    // ---- decode one captured clip
+    async function analyzeBurst() {
+      if (state.isAnalyzingBurst) return;
+      const clip = state.pendingClip;
+      if (!clip || clip.length < 15) {
+        showToast('Not enough video captured yet. Mouth a full sentence and pause.');
+        return;
+      }
+      if (!modelSession) {
+        interimPreview.textContent = 'Download the model first (right panel).';
+        showToast('Load the model first. Use Download model in the Decoding Engine card.');
+        return;
+      }
+      if (!state.language.startsWith('en')) {
+        showToast('The on-device model reads English only. Other languages will be poor.');
+      }
+      state.isAnalyzingBurst = true;
+      analyzeBurstBtn.disabled = true;
+      setStatus('Decoding Lips...', 'cyan');
+      state.pendingClip = null;
+      state.burstFrames = [];
+      state.visemeBuffer = [];
+      renderFilmstrip();
+
+      try {
+        const sorted = clip.slice().sort((a, b) => a.t - b.t);
+        const secs = Math.max(0.2, (sorted[sorted.length - 1].t - sorted[0].t) / 1000);
+        const fpsEff = (sorted.length - 1) / secs;
+        if (fpsEff < 18) showToast('Only ' + fpsEff.toFixed(0) + ' frames per second were captured. Close heavy tabs or apps for better accuracy.');
+        const picks = LipCore.resampleTo25(sorted.map(f => f.t));
+        const frames = picks.map(i => sorted[i]).slice(-500);
+
+        const res = await detectClip(frames, 'short'); // the full range option crashes in the browser build
+        if (res.found < Math.max(5, frames.length * 0.3)) {
+          throw new Error('Could not find your face clearly. Face the camera in good light.');
+        }
+        interimPreview.textContent = 'Preparing mouth video...';
+        const lms = LipCore.smoothLandmarks(LipCore.interpolateLandmarks(res.lms));
+        const mouths = res.grays.map((g, i) => LipCore.cropMouth(g, res.W, res.H, lms[i]));
+        const data = LipCore.toTensorData(mouths);
+
+        interimPreview.textContent = 'Reading lips...';
+        await new Promise(r => setTimeout(r, 0));
+        const out = await modelSession.run({ video: new ort.Tensor('float32', data, [1, 1, mouths.length, 88, 88]) });
+        const lp = out.log_probs;
+        const V = lp.dims[1];
+        if (modelTokens.length !== V) throw new Error('The vocabulary file does not match the model.');
+        let text = LipCore.ctcGreedy(lp.data, lp.dims[0], V, modelTokens).toLowerCase();
+        text = text.charAt(0).toUpperCase() + text.slice(1);
+
+        if (text) {
+          appendTranscriptEntry(text, 'LIP-VISION');
+          interimPreview.textContent = 'Predicted: ' + text;
+        } else {
+          interimPreview.textContent = 'Could not decode clearly. Mouth a full sentence facing the camera.';
+        }
+      } catch (err) {
+        console.error('On-device decode error:', err);
+        interimPreview.textContent = 'Decode failed: ' + err.message;
+        showToast(err.message);
+      } finally {
+        state.isAnalyzingBurst = false;
+        setStatus(state.cameraRunning ? 'Tracking Lips' : 'Camera Off', state.cameraRunning ? 'emerald' : 'zinc');
+        renderFilmstrip();
+      }
+    }
+
+    // =========================================================
+    // 5. Optional Web Speech API (Hybrid Audio + Lip Mode)
+    // =========================================================
+    function startAudioSTT() {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        showToast('Web Speech API not supported in this browser.');
+        return;
+      }
+      if (state.recognition) return;
+      const rec = new SpeechRec();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = state.language;
+      rec.onresult = (e) => {
+        let interim = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const text = e.results[i][0].transcript;
+          if (e.results[i].isFinal) {
+            appendTranscriptEntry(text, 'AUDIO-STT');
+          } else {
+            interim += text;
+          }
+        }
+        if (interim) interimPreview.textContent = interim;
+      };
+      rec.onerror = () => {};
+      rec.onend = () => {
+        if (state.cameraRunning && state.transcriptionMode === 'hybrid') {
+          try { rec.start(); } catch (_) {}
+        }
+      };
+      try { rec.start(); state.recognition = rec; } catch (_) {}
+    }
+
+    function stopAudioSTT() {
+      if (state.recognition) {
+        try { state.recognition.stop(); } catch (_) {}
+        state.recognition = null;
+      }
+    }
+
+    // =========================================================
+    // 6. Event Listeners
+    // =========================================================
+    toggleCameraBtn.addEventListener('click', () => {
+      if (state.cameraRunning) stopCamera();
+      else startCamera();
+    });
+
+    thresholdSlider.addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      state.motionThreshold = val;
+      thresholdLabel.textContent = val.toFixed(3);
+      thresholdMarker.style.left = `${Math.min(100, (val / 0.03) * 100)}%`;
+    });
+
+    analyzeBurstBtn.addEventListener('click', analyzeBurst);
+
+    const setActiveBtn = (btn, active) => {
+      if (active) {
+        btn.className = btn.className
+          .replace(/bg-zinc-800/g, 'bg-cyan-500/20')
+          .replace(/text-zinc-400/g, 'text-cyan-300')
+          .replace(/border-zinc-700/g, 'border-cyan-500/50');
+      } else {
+        btn.className = btn.className
+          .replace(/bg-cyan-500\/20/g, 'bg-zinc-800')
+          .replace(/text-cyan-300/g, 'text-zinc-400')
+          .replace(/border-cyan-500\/50/g, 'border-zinc-700');
+      }
+    };
+
+    modeAiBtn.addEventListener('click', () => {
+      state.decodingMode = 'ai';
+      setActiveBtn(modeAiBtn, true);
+      setActiveBtn(modeHeuristicBtn, false);
+    });
+    modeHeuristicBtn.addEventListener('click', () => {
+      state.decodingMode = 'heuristic';
+      setActiveBtn(modeAiBtn, false);
+      setActiveBtn(modeHeuristicBtn, true);
+    });
+
+    const setTxMode = (mode) => {
+      state.transcriptionMode = mode;
+      setActiveBtn(txSilentBtn, mode === 'silent');
+      setActiveBtn(txHybridBtn, mode === 'hybrid');
+      setActiveBtn(txVisemeBtn, mode === 'viseme');
+      if (mode === 'hybrid' && state.cameraRunning) startAudioSTT();
+      else stopAudioSTT();
+    };
+    txSilentBtn.addEventListener('click', () => setTxMode('silent'));
+    txHybridBtn.addEventListener('click', () => setTxMode('hybrid'));
+    txVisemeBtn.addEventListener('click', () => setTxMode('viseme'));
+
+    languageSelect.addEventListener('change', (e) => {
+      state.language = e.target.value;
+      if (state.recognition) state.recognition.lang = state.language;
+    });
+
+    copyTranscriptBtn.addEventListener('click', () => {
+      const text = state.entries.map(e => `[${formatTime(e.timeMs)}] ${e.text}`).join('\n');
+      if (!text) return showToast('Nothing to copy yet.');
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast('Transcript copied to clipboard!');
+    });
+
+    exportTxtBtn.addEventListener('click', () => {
+      if (!state.entries.length) return showToast('No transcript to export.');
+      const content = state.entries.map(e => `[${formatTime(e.timeMs)}] [${e.source}] ${e.text}`).join('\n');
+      const blob = new Blob([content], { type: 'text/plain' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'lip-read-transcript.txt';
+      a.click();
+    });
+
+    exportSrtBtn.addEventListener('click', () => {
+      if (!state.entries.length) return showToast('No transcript to export.');
+      const srt = state.entries.map((e, i) => {
+        const start = formatSrtTime(e.timeMs);
+        const end = formatSrtTime(e.timeMs + 2500);
+        return `${i + 1}\n${start} --> ${end}\n${e.text}\n`;
+      }).join('\n');
+      const blob = new Blob([srt], { type: 'text/plain' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'lip-read-transcript.srt';
+      a.click();
+    });
+
+    clearTranscriptBtn.addEventListener('click', () => {
+      state.entries = [];
+      wordCountEl.textContent = '0';
+      transcriptFeed.innerHTML = `<div id="emptyTranscriptState" class="h-full flex flex-col items-center justify-center text-center px-4 text-zinc-500">
+        <p class="text-xs font-medium text-zinc-400">No transcribed phrases yet</p>
+        <p class="text-[11px] mt-1">Click <span class="text-cyan-400">Start Camera</span> and speak a short word or phrase silently.</p>
+      </div>`;
+    });
+
+    loadModelBtn.addEventListener('click', () => { loadModel().catch(() => {}); });
+    modelFileInput.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      const onnx = files.find(f => /\.onnx$/i.test(f.name));
+      const tok = files.find(f => /\.json$/i.test(f.name));
+      if (!onnx) { showToast('Pick the lipread_ctc.int8.onnx file.'); return; }
+      try {
+        const local = { model: await onnx.arrayBuffer() };
+        if (tok) local.tokens = JSON.parse(await tok.text());
+        loadModel(local).catch(() => {});
+      } catch (err) { showToast('Could not read those files.'); }
+    });
+    (async () => {
+      if (await isCached()) { setModelStatus('Loading cached model...'); loadModel().catch(() => {}); }
+      else setModelStatus('Not downloaded');
+    })();
+  </script>
+</body>
+</html>
